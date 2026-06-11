@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "A container for leads and sync configurations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "createdAt"]
+    },
+    "User": {
+      "title": "User Profile",
+      "description": "Public profile info for lookup.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" }
+      },
+      "required": ["uid", "email"]
+    },
+    "Membership": {
+      "title": "Workspace Membership",
+      "description": "Links a user to a workspace with a specific role.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "email": { "type": "string" }
+      },
+      "required": ["workspaceId", "userId", "role"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Meta Ad Campaign draft or active setup.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "name": { "type": "string" },
+        "objective": { "type": "string" },
+        "budget": { "type": "number" },
+        "budgetType": { "type": "string", "enum": ["DAILY", "LIFETIME"] },
+        "targeting": { "type": "object" },
+        "creative": { "type": "object" },
+        "adsets": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "images": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "status": { "type": "string", "enum": ["Draft", "Review Required", "Approved", "Rejected"] },
+        "brief": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "name", "status", "createdBy"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "A notification record generated for a workspace event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["INFO", "SUCCESS", "WARNING", "ERROR"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "read": { "type": "boolean" }
+      },
+      "required": ["id", "workspaceId", "title", "message", "type", "createdAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "A lead captured from Meta Ads forms.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "formId": { "type": "string" },
+        "adId": { "type": "string" },
+        "createdTime": { "type": "string", "format": "date-time" },
+        "fieldData": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Questions and answers from the lead form."
+        },
+        "status": { "type": "string", "enum": ["new", "contacted", "qualified", "unqualified"] },
+        "userId": { "type": "string" },
+        "workspaceId": { "type": "string" }
+      },
+      "required": ["id", "userId", "workspaceId", "createdTime"]
+    },
+    "UserConfig": {
+      "title": "User Configuration",
+      "description": "User specific configurations including Meta OAuth tokens.",
+      "type": "object",
+      "properties": {
+        "fbAccessToken": { "type": "string" },
+        "fbPageId": { "type": "string" },
+        "fbAdAccountId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "workspaceId": { "type": "string" }
+      }
+    },
+    "SocialPost": {
+      "title": "Social Post",
+      "description": "Form post to publish to a Facebook Page feed or photos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "type": { "type": "string", "enum": ["text", "image"] },
+        "mediaUrl": { "type": "string" },
+        "fbPageId": { "type": "string" },
+        "fbPostId": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "failed"] },
+        "errorMessage": { "type": "string" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "workspaceId", "title", "content", "type", "status", "createdAt", "createdBy"]
+    }
+  },
+  "firestore": {
+    "workspaces": {
+      "schema": "Workspace",
+      "description": "User-defined logical databases/projects."
+    },
+    "users": {
+      "schema": "User",
+      "description": "Directory of users for inviting teammates."
+    },
+    "members": {
+      "schema": "Membership",
+      "description": "Maps users to workspaces for collaboration."
+    },
+    "campaigns": {
+      "schema": "Campaign",
+      "description": "Collection of marketing campaigns."
+    },
+    "alerts": {
+      "schema": "Alert",
+      "description": "Notifications and logs of important events."
+    },
+    "leads": {
+      "schema": "Lead",
+      "description": "Collection of all marketing leads."
+    },
+    "userConfigs": {
+      "schema": "UserConfig",
+      "description": "Per-user configuration and access tokens per workspace."
+    },
+    "socialPosts": {
+      "schema": "SocialPost",
+      "description": "Collection of all written and image Facebook posts."
+    }
+  }
+}

@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+    
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+    
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprint for Lead
+    function isValidLead(data) {
+      return data.userId is string && 
+             data.userId == request.auth.uid &&
+             data.id is string && 
+             data.id.size() <= 128 &&
+             data.keys().hasAll(['userId', 'id']);
+    }
+
+    // Leads collection
+    match /leads/{leadId} {
+      // Rule 8: Secure List Queries (Query Enforcer)
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && existing().userId == request.auth.uid && isValidId(leadId);
+      
+      allow create: if isEmailVerified() && isValidLead(incoming()) && isValidId(leadId);
+      
+      // Rule 4: Action-Based Update
+      allow update: if isEmailVerified() && 
+                       isValidLead(incoming()) && 
+                       incoming().userId == existing().userId &&
+                       isValidId(leadId) && (
+                         // Action: Meta Sync (Allow most fields fetched from Meta)
+                         incoming().diff(existing()).affectedKeys().hasAny(['fetchedAt', 'field_data', 'formId', 'formName', 'created_time', 'adId'])
+                       );
+                       
+      allow delete: if isEmailVerified() && existing().userId == request.auth.uid;
+    }
+
+    // User configs
+    match /userConfigs/{userId} {
+      function isValidConfig(data) {
+        return data.keys().hasAny(['fbAccessToken', 'fbPageId', 'updatedAt']);
+      }
+      
+      // Allow get even if it doesn't exist yet to check for config
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow create: if isEmailVerified() && request.auth.uid == userId && isValidConfig(incoming()) && isValidId(userId);
+      allow update: if isEmailVerified() && request.auth.uid == userId && isValidConfig(incoming()) && isValidId(userId);
+    }
+
+    // Rule for the connection test document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+  }
+}

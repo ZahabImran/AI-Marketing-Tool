@@ -1,0 +1,8 @@
+{
+  "name": "AI Marketing & Booking Agent",
+  "description": "An AI-powered agent to manage marketing traffic sources, fetch leads from Meta Ads, and handle automated bookings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

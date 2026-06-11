@@ -1,0 +1,161 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isMember(workspaceId) {
+      // Check if user is owner OR has an entry in members collection
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid ||
+        exists(/databases/$(database)/documents/members/$(workspaceId + "_" + request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Entity Validations ---
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'createdAt']) &&
+             data.ownerId == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 64;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['id', 'userId', 'workspaceId', 'created_time']) &&
+             data.userId == request.auth.uid &&
+             data.id is string && data.id.size() <= 128 &&
+             data.workspaceId is string && data.workspaceId.size() <= 128 &&
+             data.created_time is string && data.created_time.size() <= 64 &&
+             (!('form_id' in data) || (data.form_id is string && data.form_id.size() <= 128)) &&
+             (!('ad_id' in data) || (data.ad_id is string && data.ad_id.size() <= 128)) &&
+             (!('status' in data) || (data.status in ['new', 'contacted', 'qualified', 'unqualified'])) &&
+             (!('field_data' in data) || (data.field_data is list && data.field_data.size() <= 50));
+    }
+
+    function isValidUserConfig(data) {
+      return data.keys().size() <= 12 &&
+             (!('fbAccessToken' in data) || (data.fbAccessToken is string && data.fbAccessToken.size() <= 2048)) &&
+             (!('fbPageId' in data) || (data.fbPageId is string && data.fbPageId.size() <= 128)) &&
+             (!('fbAdAccountId' in data) || (data.fbAdAccountId is string && data.fbAdAccountId.size() <= 128)) &&
+             (!('workspaceId' in data) || (data.workspaceId is string && data.workspaceId.size() <= 128)) &&
+             (!('updatedAt' in data) || (data.updatedAt is string || data.updatedAt is timestamp));
+    }
+
+    // --- Collection Rules ---
+    
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow create, update: if isOwner(userId);
+    }
+
+    match /members/{memberDoc} {
+      // workspaceId_userId format
+      allow list, get: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)).data.ownerId == request.auth.uid
+      );
+      allow create, delete: if isSignedIn() && 
+        get(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow list: if isSignedIn(); // Filtered by query
+      allow get: if isMember(workspaceId);
+      allow create: if isSignedIn() && isValidWorkspace(incoming()) && isValidId(workspaceId);
+      allow update: if isMember(workspaceId) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['name'])
+      );
+    }
+
+    match /leads/{leadId} {
+      allow list: if isSignedIn(); // Filtered by query
+      allow get: if isMember(resource.data.workspaceId) && isValidId(leadId);
+      
+      allow create: if isSignedIn() && isValidLead(incoming()) && 
+                    isValidId(leadId) && 
+                    isMember(incoming().workspaceId);
+      
+      allow update: if isMember(existing().workspaceId) && (
+        // Action: Update status or metadata
+        (incoming().diff(existing()).affectedKeys().hasAny(['status', 'field_data', 'fetchedAt']))
+      );
+      
+      allow delete: if isMember(existing().workspaceId);
+    }
+
+    match /campaigns/{campaignId} {
+      allow list: if isSignedIn(); // Filtered by workspaceId in UI query
+      allow get: if isMember(resource.data.workspaceId) && isValidId(campaignId);
+      allow create: if isMember(incoming().workspaceId) && isValidId(campaignId);
+      allow update: if isMember(existing().workspaceId) && (
+        incoming().diff(existing()).affectedKeys().hasAny(['name', 'objective', 'budget', 'budgetType', 'targeting', 'creative', 'status', 'brief', 'updatedAt'])
+      );
+      allow delete: if isMember(existing().workspaceId);
+    }
+
+    match /alerts/{alertId} {
+      allow list: if isSignedIn(); // Filtered by workspaceId in query
+      allow get: if isMember(resource.data.workspaceId) && isValidId(alertId);
+      allow create: if isMember(incoming().workspaceId) && isValidId(alertId);
+      allow update: if isMember(existing().workspaceId) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+      );
+      allow delete: if isMember(existing().workspaceId);
+    }
+
+    match /userConfigs/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUserConfig(incoming()) && isValidId(userId);
+      
+      allow update: if isSignedIn() && request.auth.uid == userId && isValidUserConfig(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasAny(['fbAccessToken', 'fbPageId', 'fbAdAccountId', 'updatedAt'])
+      );
+      
+      allow delete: if false; // Configs should generally not be deleted by users themselves via UI
+    }
+
+    match /socialPosts/{postId} {
+      allow list: if isSignedIn(); // Filtered by workspaceId in UI query
+      allow get: if isMember(resource.data.workspaceId) && isValidId(postId);
+      allow create: if isMember(incoming().workspaceId) && isValidId(postId);
+      allow update: if isMember(existing().workspaceId) && (
+        incoming().diff(existing()).affectedKeys().hasAny(['title', 'content', 'tags', 'type', 'mediaUrl', 'fbPageId', 'fbPostId', 'status', 'errorMessage', 'publishedAt', 'updatedAt'])
+      );
+      allow delete: if isMember(existing().workspaceId);
+    }
+    
+    // Test collection for connection check
+    match /test_permissions/{docId} {
+      allow read: if isSignedIn();
+    }
+  }
+}
